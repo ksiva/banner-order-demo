@@ -165,3 +165,8 @@
 }
 .bc-req { font-weight: 400; color: var(--bc-muted); font-size: 13px; }
 .bc-row.bc-row--stack { grid-template-columns: 1fr; }
+
+/* Print-resolution note under the artwork drop zone (advice only, never blocks the order). */
+.bc-art-note{margin:8px 0 0;font-size:13px;line-height:1.4;color:#2f7d32}
+.bc-art-note[data-level="warn"]{color:#8a5a00}
+.bc-art-note[data-level="bad"]{color:#c62828}

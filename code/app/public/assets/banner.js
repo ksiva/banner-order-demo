@@ -22,6 +22,8 @@ function init(cfg, form) {
   const fileInput = /** @type {HTMLInputElement} */ ($('bc-file'));
   /** @type {string|null} */ let artUrl = null;
   /** @type {string|null} */ let fileError = null;
+  /** Pixel size of an uploaded PNG/JPEG, for the print-resolution note. @type {{w:number,h:number}|null} */
+  let artPx = null;
   let seq = 0;
   /** @type {number|undefined} */ let timer;
 
@@ -172,7 +174,39 @@ function init(cfg, form) {
       // Keep the last drawing while a size is being fixed, instead of an empty box.
       $('bc-scale').textContent = 'Fix the size above to update the drawing';
     }
+    artNote(input);
     serverCheck(ok, q.total_cents);
+  }
+
+  /** Print-resolution and shape note for an uploaded PNG/JPEG at the banner's real size (advice only). */
+  function artNote(/** @type {import('./pricing.js').Input} */ input) {
+    let note = /** @type {HTMLElement|null} */ (form.querySelector('#bc-art-note'));
+    if (!note) {
+      note = document.createElement('p');
+      note.id = 'bc-art-note';
+      note.className = 'bc-art-note';
+      note.setAttribute('aria-live', 'polite');
+      $('bc-drop').after(note);
+    }
+    if (!artPx || fileError || input.width <= 0 || input.height <= 0) { note.hidden = true; return; }
+    const toIn = (/** @type {number} */ v) => (metric ? v / 2.54 : v);
+    const dpi = Math.floor(Math.min(artPx.w / toIn(input.width), artPx.h / toIn(input.height)));
+    // Bigger banners are seen from farther away, so they need fewer dots per inch at full size.
+    const longFt = Math.max(toIn(input.width), toIn(input.height)) / 12;
+    const [good, fair] = longFt <= 4 ? [100, 50] : longFt <= 10 ? [60, 30] : [40, 20];
+    const parts = [];
+    let level = 'ok';
+    if (dpi >= good) parts.push(`Sharp: ${dpi} dpi at full size.`);
+    else if (dpi >= fair) { parts.push(`${dpi} dpi at full size: fine from a few steps away; ${good} dpi or more is sharpest at this size.`); level = 'warn'; }
+    else { parts.push(`Low resolution: ${dpi} dpi at full size, so it may look blurry. Aim for ${good} dpi or more at this size.`); level = 'bad'; }
+    const ra = artPx.w / artPx.h; const rb = input.width / input.height;
+    if (Math.abs(ra / rb - 1) > 0.1) {
+      parts.push(`The artwork's shape (${artPx.w} x ${artPx.h} px) differs from the banner's, so we'll check the fit on the proof.`);
+      if (level === 'ok') level = 'warn';
+    }
+    note.textContent = parts.join(' ');
+    note.dataset.level = level;
+    note.hidden = false;
   }
 
   /** @param {HTMLElement} table @param {string} a @param {string} b @param {string} c @param {string} [cls] */
@@ -354,6 +388,7 @@ function init(cfg, form) {
     const f = fileInput.files?.[0];
     const msg = $('err-artwork');
     if (artUrl) { URL.revokeObjectURL(artUrl); artUrl = null; }
+    artPx = null;
     fileError = null;
     if (!f) { $('bc-file-name').textContent = 'Choose a file or drop it here'; msg.hidden = true; update(); return; }
     const ext = (f.name.split('.').pop() ?? '').toLowerCase();
@@ -369,7 +404,13 @@ function init(cfg, form) {
     $('bc-drop').classList.toggle('is-ok', fileError === null);
     msg.textContent = fileError ?? '';
     msg.hidden = fileError === null;
-    if (!fileError && /^image\/(png|jpeg)$/.test(f.type)) artUrl = URL.createObjectURL(f);
+    if (!fileError && /^image\/(png|jpeg)$/.test(f.type)) {
+      artUrl = URL.createObjectURL(f);
+      const url = artUrl;
+      const img = new Image();
+      img.onload = () => { if (artUrl === url) { artPx = { w: img.naturalWidth, h: img.naturalHeight }; update(); } };
+      img.src = url;
+    }
     update();
   }
 
