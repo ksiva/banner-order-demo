@@ -115,7 +115,7 @@ final class Admin
         $base = App::baseUrl();
         $flash = self::flash();
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
-        echo '<title>' . h($title) . ' · Banner admin</title><link rel="stylesheet" href="' . h($base) . 'assets/admin.css"></head><body>';
+        echo '<title>' . h($title) . ' · Banner admin</title><link rel="icon" href="data:,"><link rel="stylesheet" href="' . h($base) . 'assets/admin.css"></head><body>';
         echo '<header class="ad-top"><div class="ad-wrap"><b>Banner admin</b><nav>';
         foreach ($tabs as $href => $label) {
             echo '<a href="' . h($href) . '"' . ($href === $active ? ' class="on" aria-current="page"' : '') . '>' . h($label) . '</a>';

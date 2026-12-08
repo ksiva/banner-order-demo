@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($pageTitle) ?></title>
+<link rel="icon" href="data:,">
 <style>
   body{margin:0;font-family:Roboto,"Helvetica Neue",Arial,sans-serif;color:#333;background:#fff}
   .demo-top{border-bottom:1px solid #e3e6ea;background:#fff}

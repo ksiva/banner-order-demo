@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 $base = App::baseUrl();
 ?><!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up · Banner admin</title><link rel="stylesheet" href="<?= h($base) ?>assets/admin.css"></head>
 <body class="ad-login">
 <form method="post" class="ad-card ad-card--login">
