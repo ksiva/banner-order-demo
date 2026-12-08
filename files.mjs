@@ -126,6 +126,11 @@ export default [
  },
  {
   "parent": "/app/public/assets/",
+  "name": "backdrop.jpg",
+  "url": "code/app/public/assets/backdrop.jpg"
+ },
+ {
+  "parent": "/app/public/assets/",
   "name": "banner.css",
   "url": "code/app/public/assets/banner.css"
  },

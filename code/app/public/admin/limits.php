@@ -51,12 +51,16 @@ function convert_units(Banner\Store $store, string $to): void
     foreach ($store->materials() as $m) {
         $store->saveMaterial((int) $m['id'], $m['name'], $m['description'], $area((int) $m['rate_cents']), (int) $m['sort'], (bool) $m['active']);
     }
+    // "Recommend over" is an area threshold (ft² or m²), so it converts the other way round from a rate.
+    $advise = static fn (int $v): int => $v <= 0 ? 0 : max(1, $toMetric ? Pricing::divRound($v * 9290304, 100000000) : Pricing::divRound($v * 107639104, 10000000));
     foreach ($store->groups() as $g) {
+        $store->saveGroup((int) $g['id'], $g['name'], $g['help'], (int) $g['sort'], (bool) $g['active'], $advise((int) $g['advise_area']));
         foreach ($store->options((int) $g['id']) as $o) {
             $amt = (int) $o['amount_cents'];
             $amt = match ($o['charge_type']) { 'per_length' => $len($amt), 'per_area' => $area($amt), default => $amt };
             $store->saveOption((int) $o['id'], (int) $g['id'], ['label' => $o['label'], 'charge_type' => $o['charge_type'], 'amount_cents' => $amt,
-                'edges' => $o['edges'], 'spacing' => $size((int) $o['spacing']), 'is_default' => (bool) $o['is_default'], 'sort' => (int) $o['sort'], 'active' => (bool) $o['active']]);
+                'edges' => $o['edges'], 'spacing' => $size((int) $o['spacing']), 'is_default' => (bool) $o['is_default'], 'sort' => (int) $o['sort'], 'active' => (bool) $o['active'],
+                'only_materials' => Banner\Store::idList((string) ($o['only_materials'] ?? ''))]);
         }
     }
     $store->setSetting('units', $to);

@@ -45,6 +45,7 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
     <div class="bc-side">
       <!-- Size, material, finishing -->
       <section class="bc-box" aria-label="Size and options">
+        <h2 class="bc-step"><span>1</span>Size</h2>
         <?php foreach (['width' => 'Width', 'height' => 'Height'] as $dim => $label): ?>
           <div class="bc-row">
             <label class="bc-label" for="bc-<?= $dim ?>-a"><?= $label ?></label>
@@ -78,7 +79,8 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
           <span id="bc-rate">&nbsp;</span>
         </div>
 
-        <div class="bc-row">
+        <h2 class="bc-step"><span>2</span>Material</h2>
+        <div class="bc-row bc-row--material">
           <label class="bc-label" for="bc-material">Material</label>
           <div class="bc-field">
             <select id="bc-material" name="material">
@@ -86,9 +88,12 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
                 <option value="<?= (int) $m['id'] ?>" <?= $m['id'] === $selMaterial ? 'selected' : '' ?>><?= h($m['name']) ?></option>
               <?php endforeach; ?>
             </select>
+            <div class="bc-cards" id="bc-cards" role="radiogroup" aria-label="Material" hidden></div>
             <?= $err('material') ?>
           </div>
         </div>
+
+        <h2 class="bc-step"><span>3</span>Finishing</h2>
 
         <?php foreach ($cfg['groups'] as $g):
             $chosen = (int) ($values['opt'][$g['id']] ?? 0);
@@ -115,8 +120,8 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
 
       <!-- Artwork -->
       <section class="bc-box" aria-label="Artwork">
+        <h2 class="bc-step"><span>4</span>Artwork</h2>
         <div class="bc-row bc-row--stack">
-          <span class="bc-label">Artwork</span>
           <label class="bc-drop" id="bc-drop">
             <input type="file" id="bc-file" name="artwork" accept="<?= h($accept) ?>">
             <span class="bc-drop-main" id="bc-file-name">Choose a file or drop it here</span>
@@ -130,6 +135,7 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
 
       <!-- Job and quantity -->
       <section class="bc-box bc-box--grey" aria-label="Job">
+        <h2 class="bc-step"><span>5</span>Job and quantity</h2>
         <div class="bc-jobline">
           <div class="bc-jobname">
             <label class="bc-label" for="bc-job">Job Name <small class="bc-req">(required)</small></label>
@@ -163,6 +169,11 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
         <?= $err('form') ?>
         <button type="submit" class="bc-cart" id="bc-cart">Add to Cart</button>
         <p class="bc-check" id="bc-check" aria-live="polite"></p>
+        <ul class="bc-trust">
+          <li>Price checked again on our server</li>
+          <li>Artwork checked before upload</li>
+          <li>Drawn to scale before you order</li>
+        </ul>
       </section>
     </div>
 

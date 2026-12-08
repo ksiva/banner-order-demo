@@ -124,6 +124,28 @@ function init(cfg, form) {
     }
   }
 
+  // Material as picture cards. The select stays the real form field (hidden), so the order post is unchanged.
+  const matSel = /** @type {HTMLSelectElement} */ ($('bc-material'));
+  const cards = $('bc-cards');
+  /** A swatch look from the material's name, so new materials get a sensible one without code. */
+  const swatch = (/** @type {string} */ name) => (/mesh/i.test(name) ? 'mesh' : /fabric|polyester|cloth/i.test(name) ? 'fabric'
+    : /block|18 ?oz|heavy/i.test(name) ? 'blockout' : 'matte');
+  for (const m of cfg.materials) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bc-card';
+    b.dataset.id = String(m.id);
+    b.setAttribute('role', 'radio');
+    const sw = document.createElement('span'); sw.className = `bc-swatch bc-swatch--${swatch(m.name)}`;
+    const nm = document.createElement('strong'); nm.textContent = m.name;
+    const ds = document.createElement('small'); ds.textContent = m.description ?? '';
+    const rt = document.createElement('em'); rt.textContent = `${fmtMoney(m.rate_cents, cfg.currency)}/${areaUnit(cfg.units)}`;
+    b.append(sw, nm, ds, rt);
+    b.addEventListener('click', () => { matSel.value = String(m.id); update(); });
+    cards.append(b);
+  }
+  if (cfg.materials.length) { cards.hidden = false; form.classList.add('bc-has-cards'); }
+
   // Desktop: the "price away" total sits under the sticky preview, never over the options.
   const bar = form.querySelector('.bc-bar');
   if (bar) form.querySelector('.bc-preview')?.after(bar);
@@ -141,6 +163,12 @@ function init(cfg, form) {
       c.setAttribute('aria-pressed', String(on));
     }
 
+    for (const c of cards.children) {
+      const on = Number(/** @type {HTMLElement} */ (c).dataset.id) === input.material;
+      c.classList.toggle('is-on', on);
+      c.setAttribute('aria-checked', String(on));
+      /** @type {HTMLElement} */ (c).tabIndex = on ? 0 : -1;
+    }
     const mat = cfg.materials.find((m) => m.id === input.material);
     $('bc-material-note').textContent = mat?.description ?? '';
     if (input.width > 0 && input.height > 0) $('bc-dims').textContent = fmtDims(input.width, input.height, cfg.units);
@@ -169,9 +197,10 @@ function init(cfg, form) {
     }
     for (const b of form.querySelectorAll('.bc-cart')) /** @type {HTMLButtonElement} */ (b).disabled = !ok || fileError !== null;
     if (input.width > 0 && input.height > 0) {
-      drawPreview(input);
+      showPreview(input);
     } else {
-      // Keep the last drawing while a size is being fixed, instead of an empty box.
+      // Keep the last drawing while a size is being fixed, instead of an empty box (and stop a resize still in motion).
+      cancelAnimationFrame(morph);
       $('bc-scale').textContent = 'Fix the size above to update the drawing';
     }
     artNote(input);
@@ -268,15 +297,53 @@ function init(cfg, form) {
     return e;
   }
 
-  /** @param {import('./pricing.js').Input|null} input */
-  function drawPreview(input) {
+  const backdrop = new URL('backdrop.jpg', import.meta.url).href;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  /** @type {{w:number,h:number}|null} */ let shown = null; let morph = 0;
+  /** A size change grows or shrinks the banner beside the person over 250 ms, instead of jumping (instant when motion is reduced). */
+  function showPreview(/** @type {import('./pricing.js').Input} */ input) {
+    cancelAnimationFrame(morph);
+    const from = shown; shown = { w: input.width, h: input.height };
+    if (!from || calm.matches || (from.w === input.width && from.h === input.height)) { drawPreview(input); return; }
+    const t0 = performance.now(); const ease = (/** @type {number} */ t) => 1 - Math.pow(1 - t, 3);
+    const step = (/** @type {number} */ now) => {
+      const k = ease(Math.min(1, (now - t0) / 250));
+      drawPreview({ ...input, width: from.w + (input.width - from.w) * k, height: from.h + (input.height - from.h) * k }, input);
+      if (k < 1) morph = requestAnimationFrame(step);
+    };
+    drawPreview({ ...input, width: from.w, height: from.h }, input);
+    morph = requestAnimationFrame(step);
+  }
+
+  /** @param {import('./pricing.js').Input|null} input @param {import('./pricing.js').Input|null} [real] the target size, for the caption */
+  function drawPreview(input, real) {
     svg.replaceChildren();
     const W = 500; const H = 360; const pad = 46;
-    el('rect', { x: 0, y: 0, width: W, height: H, fill: '#f4f6f8' });
+    const bg = el('linearGradient', { id: 'bc-bg', x1: 0, y1: 0, x2: 0, y2: 1 }, el('defs', {}));
+    el('stop', { offset: 0, 'stop-color': '#f7f9fb' }, bg);
+    el('stop', { offset: 1, 'stop-color': '#e9eef3' }, bg);
+    el('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#bc-bg)' });
     if (!input || input.width <= 0 || input.height <= 0) return;
-    const s = Math.min((W - 2 * pad) / input.width, (H - 2 * pad) / input.height);
+    // A 5' 9" (175 cm) person stands beside the banner, drawn to the same scale, so the size feels real.
+    const ph = metric ? 175 : 69; const pw = ph * 0.3; const gap = ph * 0.22;
+    const s = Math.min((W - 2 * pad) / (input.width + gap + pw), (H - 2 * pad) / Math.max(input.height, ph));
     const bw = input.width * s; const bh = input.height * s;
-    const x = (W - bw) / 2; const y = (H - bh) / 2;
+    const total = bw + (gap + pw) * s;
+    const x = (W - total) / 2; const floor = H - pad; const y = floor - bh; // everything stands on the pavement line of the photo
+    // A soft photo of a shop wall behind it (Gemini still, blurred so it never fights the scale); its pavement edge sits at
+    // 88.1 % of its height, so it is placed with that edge on the floor line. Then a light veil keeps the labels readable.
+    const ih = 390; const iw = ih * 1.401;
+    el('image', { href: backdrop, x: (W - iw) / 2, y: floor - 0.881 * ih, width: iw, height: ih, preserveAspectRatio: 'none' });
+    const veil = el('linearGradient', { id: 'bc-veil', x1: 0, y1: 0, x2: 0, y2: 1 }, el('defs', {}));
+    el('stop', { offset: 0, 'stop-color': '#fff', 'stop-opacity': 0.45 }, veil);
+    el('stop', { offset: 0.6, 'stop-color': '#fff', 'stop-opacity': 0.08 }, veil);
+    el('stop', { offset: 1, 'stop-color': '#fff', 'stop-opacity': 0.2 }, veil);
+    el('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#bc-veil)' });
+    // floor line and grid ticks every foot (or 50 cm) when they are far enough apart
+    
+    const tick = (metric ? 50 : 12) * s;
+    if (tick >= 6) for (let tx = x; tx <= x + bw + 0.5; tx += tick) el('line', { x1: tx, y1: floor + 1, x2: tx, y2: floor + 4, stroke: '#7b8794' });
+    person(x + bw + gap * s, floor, ph * s);
     const mat = cfg.materials.find((m) => m.id === input.material);
     const mesh = /mesh/i.test(mat?.name ?? '');
 
@@ -284,14 +351,28 @@ function init(cfg, form) {
     if (artUrl) {
       el('image', { href: artUrl, x, y, width: bw, height: bh, preserveAspectRatio: 'xMidYMid slice' });
     } else {
-      el('rect', { x, y, width: bw, height: bh, fill: '#e2b53b' });
-      const fs = Math.max(8, Math.min(bh * 0.26, bw / 6.2));
-      const t = el('text', { x: x + bw / 2, y: y + bh / 2 - fs * 0.15, 'text-anchor': 'middle', fill: '#c8237a', 'font-weight': 800,
-        'font-family': 'Arial, sans-serif', 'font-size': fs });
-      t.textContent = 'YOUR';
-      const t2 = el('text', { x: x + bw / 2, y: y + bh / 2 + fs * 0.85, 'text-anchor': 'middle', fill: '#c8237a', 'font-weight': 800,
-        'font-family': 'Arial, sans-serif', 'font-size': fs });
-      t2.textContent = 'ARTWORK';
+      // Sample artwork until the customer adds their own, so the drawing reads as a real printed banner.
+      // Drawn as shapes, not a picture, so it fits any banner shape without cropping the words.
+      const d = el('defs', {});
+      const st = el('pattern', { id: 'bc-stripe', width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, d);
+      el('rect', { width: 7, height: 14, fill: 'rgba(0,0,0,.12)' }, st);
+      const clip = el('clipPath', { id: 'bc-art-clip' }, d); el('rect', { x, y, width: bw, height: bh }, clip);
+      const g = el('g', { 'clip-path': 'url(#bc-art-clip)' });
+      el('rect', { x, y, width: bw, height: bh, fill: '#1a6fb5' }, g);
+      el('rect', { x, y, width: bw, height: bh, fill: 'url(#bc-stripe)' }, g);
+      const fh = Math.min(bh * 0.17, bw * 0.1);
+      el('rect', { x, y: y + bh - fh, width: bw, height: fh, fill: '#f8c53a' }, g);
+      const txt = (/** @type {string} */ str, /** @type {number} */ cy, /** @type {number} */ size, /** @type {string} */ fill, /** @type {number} */ maxW) => {
+        const t = el('text', { x: x + bw / 2, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill, 'font-weight': 800,
+          'font-family': 'Arial, Helvetica, sans-serif', 'font-size': size }, g);
+        t.textContent = str;
+        // Arial caps run about 0.68 em per letter; shrink to fit the width.
+        const want = str.length * size * 0.68; if (want > maxW) t.setAttribute('font-size', String(size * maxW / want));
+      };
+      const body = bh - fh;
+      txt('SPRING SALE', y + body * 0.42, body * 0.3, '#fff', bw * 0.88);
+      txt('UP TO 40% OFF ALL WEEKEND', y + body * 0.74, body * 0.11, '#f8c53a', bw * 0.8);
+      txt('MAIN STREET GARDEN CENTRE  ·  OPEN 8AM - 6PM', y + bh - fh / 2, fh * 0.42, '#173a66', bw * 0.86);
     }
     if (mesh) {
       const p = el('pattern', { id: 'bc-mesh', width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, el('defs', {}));
@@ -361,9 +442,19 @@ function init(cfg, form) {
       t.setAttribute('font-size', '12'); t.setAttribute('fill', '#4a5560'); t.setAttribute('font-family', 'Roboto, Arial, sans-serif');
       t.textContent = label;
     };
-    dim(x, y - 14 - topPad, x + bw, y - 14 - topPad, fmtSize(input.width, cfg.units), false);
-    dim(x - 14 - leftPad, y, x - 14 - leftPad, y + bh, fmtSize(input.height, cfg.units), true);
-    $('bc-scale').textContent = `Drawn to scale: ${fmtSize(input.width, cfg.units)} x ${fmtSize(input.height, cfg.units)}`;
+    dim(x, y - 14 - topPad, x + bw, y - 14 - topPad, fmtSize((real ?? input).width, cfg.units), false);
+    dim(x - 14 - leftPad, y, x - 14 - leftPad, y + bh, fmtSize((real ?? input).height, cfg.units), true);
+    const cap = real ?? input; $('bc-scale').textContent = `Drawn to scale: ${fmtSize(cap.width, cfg.units)} x ${fmtSize(cap.height, cfg.units)}`;
+  }
+
+  /** A calm, faceless figure for scale: head, shoulders, body and legs, standing on the floor line. */
+  function person(/** @type {number} */ px, /** @type {number} */ floor, /** @type {number} */ h) {
+    const g = el('g', { fill: '#4f5d6b', opacity: 0.82 });
+    const u = h / 8; // eight heads tall
+    el('circle', { cx: px + 1.5 * u, cy: floor - h + 0.55 * u, r: 0.5 * u }, g);
+    el('path', { d: `M${px + 0.35 * u} ${floor - h + 1.35 * u} q${1.15 * u} -0.35 ${2.3 * u} 0 l${0.2 * u} ${2.9 * u} l${-0.55 * u} 0 l0 ${3.75 * u} l${-0.7 * u} 0 l0 ${-3.1 * u} l${-0.2 * u} 0 l0 ${3.1 * u} l${-0.7 * u} 0 l0 ${-3.75 * u} l${-0.55 * u} 0 z` }, g);
+    const t = el('text', { x: px + 1.5 * u, y: floor + 14, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#7b8794', 'font-family': 'Roboto, Arial, sans-serif' });
+    t.textContent = metric ? '175 cm' : "5' 9\"";
   }
 
   /** Grommet positions in base units, same counting as the price (pieceCount). */

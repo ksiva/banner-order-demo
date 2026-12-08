@@ -63,7 +63,13 @@ function start() {
           const o = readOption(f, 'new', -gid, gname, problems); // a choice not saved yet
           if (o) options.push({ ...o, is_default: false });
         }
-        if (options.length) groups.push({ id: gid, name: gname, help: '', options });
+        // Like Store::config(): a limit keeps only active materials, and a choice limited to none of them is not offered.
+        const activeIds = new Set(materials.map((m) => m.id));
+        const offered = options.flatMap((o) => {
+          const only = (o.only_materials ?? []).filter((i) => activeIds.has(i));
+          return (o.only_materials ?? []).length && !only.length ? [] : [{ ...o, only_materials: only }];
+        });
+        if (offered.length) groups.push({ id: gid, name: gname, help: '', options: offered });
       }
     }
     return { cfg: { ...saved, materials, groups }, problems };
