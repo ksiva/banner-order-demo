@@ -2,7 +2,7 @@
 // Settings for the in-browser demo: PHP 8.4 compiled to WebAssembly, SQLite kept in this browser's storage.
 // A real install uses config.sample.php with MySQL.
 $dataDir = '/persist/banner';
-$db = $dataDir . '/demo.sqlite';
+$db = $dataDir . '/demo2.sqlite';
 if (!is_dir('/persist/sessions')) {
     mkdir('/persist/sessions', 0700, true);
 }

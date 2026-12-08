@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS banner_finishing_groups (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(80) NOT NULL,
   help VARCHAR(255) NOT NULL DEFAULT '',
+  advise_area INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'recommend this group on banners larger than this many ft2 or m2 (0 = never)',
   sort INT NOT NULL DEFAULT 0,
   active TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS banner_finishing_options (
   edges VARCHAR(16) NOT NULL DEFAULT 'none' COMMENT 'all | top_bottom | left_right | top | corners | none',
   spacing INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'per_piece: max gap in inches or cm',
   is_default TINYINT(1) NOT NULL DEFAULT 0,
+  only_materials VARCHAR(255) NOT NULL DEFAULT '' COMMENT 'material ids this choice is limited to, comma separated (empty = all)',
   sort INT NOT NULL DEFAULT 0,
   active TINYINT(1) NOT NULL DEFAULT 1,
   KEY idx_group (group_id)

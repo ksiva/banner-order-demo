@@ -12,12 +12,12 @@ INSERT INTO banner_materials (id, name, description, rate_cents, sort, active) V
  (3, '9oz. Mesh Vinyl', 'Lets wind through. For fences and scaffolding.', 99, 3, 1),
  (4, 'Polyester Fabric', 'Wrinkle-resistant fabric for indoor events.', 189, 4, 1);
 
-INSERT INTO banner_finishing_groups (id, name, help, sort, active) VALUES
- (1, 'Hem', 'Folded and welded edges for strength.', 1, 1),
- (2, 'Pole Pocket', 'Sleeves for hanging the banner on poles.', 2, 1),
- (3, 'Grommet', 'Metal eyelets for ropes or ties. Switch on in the admin when you offer them.', 3, 0),
- (4, '# of Sides', 'Two-sided printing needs an opaque material such as 18oz. Blockout.', 0, 1),
- (5, 'Webbing', 'Strong strap sewn into the edges, with D-rings for tie-downs.', 4, 1);
+INSERT INTO banner_finishing_groups (id, name, help, advise_area, sort, active) VALUES
+ (1, 'Hem', 'Folded and welded edges for strength.', 0, 1, 1),
+ (2, 'Pole Pocket', 'Sleeves for hanging the banner on poles.', 0, 2, 1),
+ (3, 'Grommet', 'Metal eyelets for ropes or ties. Switch on in the admin when you offer them.', 0, 3, 0),
+ (4, '# of Sides', 'Two-sided printing needs an opaque material, so 2 Sides is on 18oz. Blockout only.', 0, 0, 1),
+ (5, 'Webbing', 'Strong strap sewn into the edges, with D-rings for tie-downs.', 100, 4, 1);
 
 INSERT INTO banner_finishing_options (id, group_id, label, charge_type, amount_cents, edges, spacing, is_default, sort, active) VALUES
  (1, 1, 'All Sides', 'free', 0, 'all', 0, 1, 1, 1),
@@ -36,3 +36,6 @@ INSERT INTO banner_finishing_options (id, group_id, label, charge_type, amount_c
  (14, 5, 'No Webbing', 'free', 0, 'none', 0, 1, 1, 1),
  (15, 5, '1" Webbing All Sides', 'per_length', 75, 'all', 0, 0, 2, 1),
  (16, 5, '1" Webbing Top & Bottom', 'per_length', 75, 'top_bottom', 0, 0, 3, 1);
+
+-- 2 Sides needs an opaque material: limit it to 18oz. Blockout (id 2). Edit in the admin.
+UPDATE banner_finishing_options SET only_materials = '2' WHERE id = 13;

@@ -107,3 +107,12 @@ input[type=checkbox], input[type=radio] { width: 17px; height: 17px; accent-colo
 .ad-tester { padding: 12px 18px; }
 .ad-tester-out { font-size: 12px; }
 .adt-lines td { padding: 1px 0; }
+
+/* "Materials" picker on finishing choices */
+.ad-only { position: relative; font-size: 13px; }
+.ad-only summary { cursor: pointer; white-space: nowrap; padding: 7px 8px; border: 1px solid #cfd6de; border-radius: 4px; background: #fff; list-style: none; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.ad-only summary::-webkit-details-marker { display: none; }
+.ad-only[open] > div { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 230px; display: grid; gap: 6px; padding: 10px 12px; background: #fff; border: 1px solid #cfd6de; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.ad-only label { display: flex; gap: 8px; align-items: center; font-size: 13px; white-space: nowrap; }
+.ad-only small { color: #66788a; }
+.ad-grouphead .w-advise input { width: 90px; }

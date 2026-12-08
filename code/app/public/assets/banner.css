@@ -115,11 +115,16 @@
 .bc-check.is-ok { color: var(--bc-green); }
 .bc-check.is-warn { color: #b26a00; }
 
+.bc-advise { margin: 6px 0 0; font-size: 14px; color: #d0021b; }
+.bc-fix { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.bc-fix button { border: 1px solid var(--bc-blue); background: #fff; color: var(--bc-blue); border-radius: 3px; padding: 7px 12px; font: 14px/1.2 Roboto, Arial, sans-serif; cursor: pointer; }
+.bc-fix button:hover { background: var(--bc-blue); color: #fff; }
+
 .bc-bar { display: none; }
-/* Desktop: floating total while the price box is out of view */
+/* Desktop: the total sits under the sticky preview while the price box is out of view */
 @media (min-width: 861px) {
-  .bc.bc-price-away .bc-bar { display: flex; position: fixed; right: 24px; bottom: 24px; z-index: 50; width: 330px; gap: 14px; align-items: center;
-    padding: 12px 14px; background: #fff; border: 1px solid var(--bc-line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .bc.bc-price-away .bc-bar { display: flex; margin-top: 14px; gap: 14px; align-items: center;
+    padding: 12px 14px; background: #fff; border: 1px solid var(--bc-line); border-radius: 4px; }
   .bc-bar div { display: flex; flex-direction: column; min-width: 96px; }
   .bc-bar small { color: var(--bc-muted); font-size: 12px; }
   .bc-bar strong { font-size: 19px; font-weight: 500; }

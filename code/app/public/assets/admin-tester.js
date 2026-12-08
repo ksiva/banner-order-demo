@@ -75,7 +75,8 @@ function start() {
     const amount = cents(val(f, `${p}[amount]`)?.value || '0');
     if (amount === null) { problems.push(`${gname} / ${label}: the amount is not a number`); return null; }
     const spacing = Number.parseInt(val(f, `${p}[spacing]`)?.value || '0', 10) || 0;
-    return { id, label, charge_type: val(f, `${p}[type]`)?.value ?? 'free', amount_cents: amount, edges: val(f, `${p}[edges]`)?.value ?? 'none', spacing };
+    const only = [...f.querySelectorAll(`input[name="${p}[only][]"]:checked`)].map((c) => Number(/** @type {HTMLInputElement} */ (c).value));
+    return { id, label, charge_type: val(f, `${p}[type]`)?.value ?? 'free', amount_cents: amount, edges: val(f, `${p}[edges]`)?.value ?? 'none', spacing, only_materials: only };
   }
 
   /** Keep a select's choices in step with the config, keeping the shopper's pick when it still exists. */

@@ -60,6 +60,19 @@ final class Pricing
         };
     }
 
+    /** "18oz. Blockout Vinyl" or "A, B or C" for the materials a choice is limited to. */
+    public static function materialNames(array $cfg, array $ids): string
+    {
+        $names = [];
+        foreach ($cfg['materials'] as $m) {
+            if (in_array($m['id'], $ids, true)) {
+                $names[] = $m['name'];
+            }
+        }
+        $last = array_pop($names);
+        return $names === [] ? (string) $last : implode(', ', $names) . ' or ' . $last;
+    }
+
     /**
      * Price one configuration.
      *
@@ -110,6 +123,11 @@ final class Pricing
             }
             if ($found === null) {
                 $errors['group_' . $g['id']] = 'Please choose ' . strtolower($g['name']) . '.';
+                continue;
+            }
+            $only = $found['only_materials'] ?? [];
+            if ($material !== null && $only !== [] && !in_array($material['id'], $only, true)) {
+                $errors['group_' . $g['id']] = $found['label'] . ' is available on ' . self::materialNames($cfg, $only) . ' only.';
                 continue;
             }
             $chosen[] = [$g, $found];

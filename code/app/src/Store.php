@@ -65,18 +65,25 @@ final class Store
         foreach ($this->materials(true) as $m) {
             $materials[] = ['id' => (int) $m['id'], 'name' => $m['name'], 'description' => $m['description'], 'rate_cents' => (int) $m['rate_cents']];
         }
+        $activeIds = array_column($materials, 'id');
         $groups = [];
         foreach ($this->groups(true) as $g) {
             $opts = [];
             foreach ($this->options((int) $g['id'], true) as $o) {
+                $limitedTo = self::idList((string) ($o['only_materials'] ?? ''));
+                $only = array_values(array_intersect($limitedTo, $activeIds));
+                if ($limitedTo !== [] && $only === []) {
+                    continue; // every material it was limited to is off: the choice is not offered
+                }
                 $opts[] = [
                     'id' => (int) $o['id'], 'label' => $o['label'], 'charge_type' => $o['charge_type'],
                     'amount_cents' => (int) $o['amount_cents'], 'edges' => $o['edges'],
                     'spacing' => (int) $o['spacing'], 'is_default' => (bool) $o['is_default'],
+                    'only_materials' => $only,
                 ];
             }
             if ($opts !== []) {
-                $groups[] = ['id' => (int) $g['id'], 'name' => $g['name'], 'help' => $g['help'], 'options' => $opts];
+                $groups[] = ['id' => (int) $g['id'], 'name' => $g['name'], 'help' => $g['help'], 'advise_area' => (int) ($g['advise_area'] ?? 0), 'options' => $opts];
             }
         }
         $types = array_values(array_filter(array_map('trim', explode(',', strtolower($s['upload_types'])))));
@@ -91,6 +98,18 @@ final class Store
             'materials' => $materials,
             'groups' => $groups,
         ];
+    }
+
+    /** "2, 5" → [2, 5]: positive ids only, no repeats. @return list<int> */
+    public static function idList(string $raw): array
+    {
+        $ids = [];
+        foreach (explode(',', $raw) as $part) {
+            if (preg_match('/^\s*(\d{1,9})\s*$/', $part, $m) === 1 && (int) $m[1] > 0) {
+                $ids[(int) $m[1]] = true;
+            }
+        }
+        return array_keys($ids);
     }
 
     /**
@@ -151,15 +170,15 @@ final class Store
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function saveGroup(?int $id, string $name, string $help, int $sort, bool $active): int
+    public function saveGroup(?int $id, string $name, string $help, int $sort, bool $active, int $adviseArea = 0): int
     {
         if ($id === null) {
-            $this->pdo->prepare('INSERT INTO ' . $this->t('finishing_groups') . ' (name, help, sort, active) VALUES (?, ?, ?, ?)')
-                ->execute([$name, $help, $sort, (int) $active]);
+            $this->pdo->prepare('INSERT INTO ' . $this->t('finishing_groups') . ' (name, help, sort, active, advise_area) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$name, $help, $sort, (int) $active, $adviseArea]);
             return (int) $this->pdo->lastInsertId();
         }
-        $this->pdo->prepare('UPDATE ' . $this->t('finishing_groups') . ' SET name = ?, help = ?, sort = ?, active = ? WHERE id = ?')
-            ->execute([$name, $help, $sort, (int) $active, $id]);
+        $this->pdo->prepare('UPDATE ' . $this->t('finishing_groups') . ' SET name = ?, help = ?, sort = ?, active = ?, advise_area = ? WHERE id = ?')
+            ->execute([$name, $help, $sort, (int) $active, $adviseArea, $id]);
         return $id;
     }
 
@@ -171,16 +190,17 @@ final class Store
 
     public function saveOption(?int $id, int $groupId, array $o): void
     {
-        $vals = [$o['label'], $o['charge_type'], $o['amount_cents'], $o['edges'], $o['spacing'], (int) $o['is_default'], $o['sort'], (int) $o['active']];
+        $only = implode(',', self::idList(implode(',', array_map('strval', $o['only_materials'] ?? []))));
+        $vals = [$o['label'], $o['charge_type'], $o['amount_cents'], $o['edges'], $o['spacing'], (int) $o['is_default'], $o['sort'], (int) $o['active'], $only];
         if ($o['is_default']) {
             $this->pdo->prepare('UPDATE ' . $this->t('finishing_options') . ' SET is_default = 0 WHERE group_id = ?')->execute([$groupId]);
         }
         if ($id === null) {
-            $this->pdo->prepare('INSERT INTO ' . $this->t('finishing_options') . ' (label, charge_type, amount_cents, edges, spacing, is_default, sort, active, group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            $this->pdo->prepare('INSERT INTO ' . $this->t('finishing_options') . ' (label, charge_type, amount_cents, edges, spacing, is_default, sort, active, only_materials, group_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                 ->execute([...$vals, $groupId]);
             return;
         }
-        $this->pdo->prepare('UPDATE ' . $this->t('finishing_options') . ' SET label = ?, charge_type = ?, amount_cents = ?, edges = ?, spacing = ?, is_default = ?, sort = ?, active = ? WHERE id = ? AND group_id = ?')
+        $this->pdo->prepare('UPDATE ' . $this->t('finishing_options') . ' SET label = ?, charge_type = ?, amount_cents = ?, edges = ?, spacing = ?, is_default = ?, sort = ?, active = ?, only_materials = ? WHERE id = ? AND group_id = ?')
             ->execute([...$vals, $id, $groupId]);
     }
 

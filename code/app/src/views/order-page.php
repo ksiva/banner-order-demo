@@ -103,7 +103,7 @@ $sizeRange = Format::size($lim['min_w'], $units) . ' to ' . Format::size($lim['m
             <div class="bc-field">
               <select id="bc-opt-<?= (int) $g['id'] ?>" name="opt[<?= (int) $g['id'] ?>]" data-group="<?= (int) $g['id'] ?>">
                 <?php foreach ($g['options'] as $o): ?>
-                  <option value="<?= (int) $o['id'] ?>" <?= $o['id'] === $chosen ? 'selected' : '' ?>><?= h($o['label']) ?></option>
+                  <option value="<?= (int) $o['id'] ?>" <?= $o['id'] === $chosen ? 'selected' : '' ?>><?= h($o['label']) ?><?= $o['only_materials'] !== [] ? ' (' . h(\Banner\Pricing::materialNames($cfg, $o['only_materials'])) . ' only)' : '' ?></option>
                 <?php endforeach; ?>
               </select>
               <p class="bc-help" id="bc-opt-note-<?= (int) $g['id'] ?>"><?= h($g['help']) ?></p>

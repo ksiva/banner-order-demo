@@ -67,12 +67,72 @@ function init(cfg, form) {
     }
   }
 
+  /** A small line under a group's dropdown, made on first use. */
+  function slot(/** @type {number} */ gid, /** @type {string} */ kind) {
+    let el = document.getElementById(`bc-${kind}-${gid}`);
+    if (!el) {
+      el = document.createElement('p');
+      el.id = `bc-${kind}-${gid}`;
+      el.className = `bc-${kind}`;
+      el.setAttribute('aria-live', 'polite');
+      $(`bc-opt-note-${gid}`).after(el);
+    }
+    return el;
+  }
+
+  /**
+   * Shop rules set in the admin, said where the shopper is looking:
+   * a choice limited to some materials gets a one-tap fix, and a group the shop recommends
+   * for big banners (webbing) gets a note while nothing from it is chosen.
+   */
+  function guide(/** @type {import('./pricing.js').Input} */ input) {
+    const per = metric ? 100 : 12;
+    for (const g of cfg.groups) {
+      const o = g.options.find((x) => x.id === input.options[String(g.id)]);
+      const only = o?.only_materials ?? [];
+      const fix = slot(g.id, 'fix');
+      fix.replaceChildren();
+      if (o && only.length && !only.includes(input.material)) {
+        const open = (/** @type {import('./pricing.js').Option} */ x) => !(x.only_materials ?? []).length;
+        const fallback = g.options.find((x) => x.is_default && open(x)) ?? g.options.find(open);
+        for (const mid of only.slice(0, 2)) {
+          const m = cfg.materials.find((z) => z.id === mid);
+          if (!m) continue;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = `Switch to ${m.name}`;
+          b.addEventListener('click', () => { const s = field('material'); if (s) s.value = String(mid); update(); });
+          fix.append(b);
+        }
+        if (fallback) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = `Use ${fallback.label}`;
+          b.addEventListener('click', () => { /** @type {HTMLSelectElement} */ ($(`bc-opt-${g.id}`)).value = String(fallback.id); update(); });
+          fix.append(b);
+        }
+      }
+      fix.hidden = !fix.childElementCount;
+      const advice = slot(g.id, 'advise');
+      const limit = g.advise_area ?? 0;
+      const big = limit > 0 && input.width * input.height > limit * per * per;
+      advice.textContent = big && o && o.charge_type === 'free'
+        ? `* ${g.name} is recommended for banners over ${limit} ${areaUnit(cfg.units)}.` : '';
+      advice.hidden = !advice.textContent;
+    }
+  }
+
+  // Desktop: the "price away" total sits under the sticky preview, never over the options.
+  const bar = form.querySelector('.bc-bar');
+  if (bar) form.querySelector('.bc-preview')?.after(bar);
+
   function update() {
     const { input, parse } = readForm();
     const q = quote(cfg, input);
     const errors = { ...q.errors, ...parse };
     const ok = q.ok && Object.keys(parse).length === 0;
     showErrors(errors);
+    guide(input);
     for (const c of form.querySelectorAll('.bc-chip')) {
       const on = Number(/** @type {HTMLElement} */ (c).dataset.w) === input.width && Number(/** @type {HTMLElement} */ (c).dataset.h) === input.height;
       c.classList.toggle('is-on', on);
@@ -106,7 +166,12 @@ function init(cfg, form) {
       if (q.qty > 1) addRow(table, `× ${q.qty} banners`, '', total, 'bc-row-total');
     }
     for (const b of form.querySelectorAll('.bc-cart')) /** @type {HTMLButtonElement} */ (b).disabled = !ok || fileError !== null;
-    drawPreview(ok || (input.width > 0 && input.height > 0) ? input : null);
+    if (input.width > 0 && input.height > 0) {
+      drawPreview(input);
+    } else {
+      // Keep the last drawing while a size is being fixed, instead of an empty box.
+      $('bc-scale').textContent = 'Fix the size above to update the drawing';
+    }
     serverCheck(ok, q.total_cents);
   }
 

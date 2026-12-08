@@ -2,8 +2,8 @@
 // The price engine for the browser. A line-for-line mirror of src/Pricing.php and src/Format.php:
 // integer cents, whole inches or centimetres. tests/run.php checks both give the same cents.
 
-/** @typedef {{id:number,label:string,charge_type:string,amount_cents:number,edges:string,spacing:number,is_default:boolean}} Option */
-/** @typedef {{id:number,name:string,help:string,options:Option[]}} Group */
+/** @typedef {{id:number,label:string,charge_type:string,amount_cents:number,edges:string,spacing:number,is_default:boolean,only_materials?:number[]}} Option */
+/** @typedef {{id:number,name:string,help:string,advise_area?:number,options:Option[]}} Group */
 /** @typedef {{id:number,name:string,description:string,rate_cents:number}} Material */
 /** @typedef {{units:string,currency:string,limits:{min_w:number,max_w:number,min_h:number,max_h:number},min_price_cents:number,materials:Material[],groups:Group[]}} Config */
 /** @typedef {{width:number,height:number,material:number,options:Record<string,number>,qty:number}} Input */
@@ -63,6 +63,13 @@ export const fmtSize = (/** @type {number} */ v, /** @type {string} */ u) => (u 
 export const fmtDims = (/** @type {number} */ w, /** @type {number} */ h, /** @type {string} */ u) =>
   (u === 'metric' ? `${w} x ${h} cm = ` : `${w}" x ${h}" = `) + fmtArea(w * h, u);
 
+/** Mirror of Pricing::materialNames: "A", or "A, B or C". @param {Config} cfg @param {number[]} ids */
+export function materialNames(cfg, ids) {
+  const names = cfg.materials.filter((m) => ids.includes(m.id)).map((m) => m.name);
+  const last = names.pop();
+  return names.length ? `${names.join(', ')} or ${last}` : String(last);
+}
+
 /**
  * @param {Config} cfg
  * @param {Input} input
@@ -92,6 +99,11 @@ export function quote(cfg, input) {
   for (const g of cfg.groups) {
     const o = g.options.find((x) => x.id === input.options[String(g.id)]);
     if (!o) { errors['group_' + g.id] = 'Please choose ' + g.name.toLowerCase() + '.'; continue; }
+    const only = o.only_materials ?? [];
+    if (material && only.length && !only.includes(material.id)) {
+      errors['group_' + g.id] = `${o.label} is available on ${materialNames(cfg, only)} only.`;
+      continue;
+    }
     chosen.push([g, o]);
   }
 
