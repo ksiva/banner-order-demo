@@ -134,7 +134,7 @@ export class PhpCgiWebBase extends PhpCgiBase
 			persist: [{mountPath:'/persist'}, {mountPath:'/config'}]
 			, ...this.phpArgs
 			, stdin: () =>  this.input
-				? String(this.input.shift()).charCodeAt(0)
+				? (this.inputPos < this.input.length ? this.input.charCodeAt(this.inputPos++) : null)
 				: null
 			, stdout: x => this.output.push(x)
 			, stderr: x => this.error.push(x)
