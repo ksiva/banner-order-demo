@@ -1,0 +1,361 @@
+// @ts-check
+// Order page behaviour: instant price, to-scale preview, file checks, then a server price check.
+import { quote, fmtMoney, fmtDims, fmtSize, areaUnit } from './pricing.js';
+
+/** @typedef {import('./pricing.js').Config & {upload:{max_mb:number,types:string[]}, quoteUrl:string}} PageConfig */
+
+const cfgEl = document.getElementById('bc-config');
+const form = /** @type {HTMLFormElement|null} */ (document.getElementById('bc-form'));
+if (cfgEl && form) init(/** @type {PageConfig} */ (JSON.parse(cfgEl.textContent || '{}')), form);
+
+/** @param {PageConfig} cfg @param {HTMLFormElement} form */
+function init(cfg, form) {
+  const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+  /** Replays the short "value changed" pop on the price figures (CSS does nothing when motion is reduced). */
+  const pop = (/** @type {string[]} */ ...ids) => {
+    for (const id of ids) { const el = $(id); el.classList.remove('bc-pop'); void el.offsetWidth; el.classList.add('bc-pop'); }
+  };
+  const field = (/** @type {string} */ name) => /** @type {HTMLInputElement|HTMLSelectElement|null} */ (form.elements.namedItem(name));
+  const val = (/** @type {string} */ name) => (field(name)?.value ?? '').trim();
+  const metric = cfg.units === 'metric';
+  const svg = /** @type {SVGSVGElement} */ (/** @type {unknown} */ ($('bc-svg')));
+  const fileInput = /** @type {HTMLInputElement} */ ($('bc-file'));
+  /** @type {string|null} */ let artUrl = null;
+  /** @type {string|null} */ let fileError = null;
+  let seq = 0;
+  /** @type {number|undefined} */ let timer;
+
+  /** Mirror of OrderInput::int: '' → 0, digits only, else NaN. */
+  const toInt = (/** @type {string} */ s) => (s === '' ? 0 : /^\d{1,6}$/.test(s) ? Number(s) : NaN);
+
+  /** @returns {{input: import('./pricing.js').Input, parse: Record<string,string>}} */
+  function readForm() {
+    /** @type {Record<string,string>} */ const parse = {};
+    let w; let h;
+    if (metric) {
+      w = toInt(val('width_cm')); h = toInt(val('height_cm'));
+      if (Number.isNaN(w)) parse.width = 'Width must be a whole number of cm.';
+      if (Number.isNaN(h)) parse.height = 'Height must be a whole number of cm.';
+    } else {
+      const fi = (/** @type {string} */ d) => {
+        const f = toInt(val(d + '_ft')); const i = toInt(val(d + '_in'));
+        return Number.isNaN(f) || Number.isNaN(i) || i > 11 ? NaN : f * 12 + i;
+      };
+      w = fi('width'); h = fi('height');
+      if (Number.isNaN(w)) parse.width = 'Width: whole feet, and inches from 0 to 11.';
+      if (Number.isNaN(h)) parse.height = 'Height: whole feet, and inches from 0 to 11.';
+    }
+    /** @type {Record<string,number>} */ const options = {};
+    for (const g of cfg.groups) options[String(g.id)] = Number(val(`opt[${g.id}]`));
+    const qty = toInt(val('qty'));
+    return {
+      input: { width: Number.isNaN(w) ? -1 : w, height: Number.isNaN(h) ? -1 : h, material: Number(val('material')), options, qty: Number.isNaN(qty) ? 0 : qty },
+      parse,
+    };
+  }
+
+  /** @param {Record<string,string>} errors */
+  function showErrors(errors) {
+    for (const el of form.querySelectorAll('.bc-error')) {
+      const key = el.id.replace(/^err-/, '');
+      if (key === 'artwork' || key === 'job_name' || key === 'email' || key === 'form') continue;
+      el.textContent = errors[key] ?? '';
+      /** @type {HTMLElement} */ (el).hidden = !errors[key];
+    }
+    for (const [name, key] of [['width', 'width'], ['height', 'height'], ['qty', 'qty']]) {
+      form.querySelectorAll(`[name^="${name}"]`).forEach((i) => i.classList.toggle('is-bad', Boolean(errors[key])));
+    }
+  }
+
+  function update() {
+    const { input, parse } = readForm();
+    const q = quote(cfg, input);
+    const errors = { ...q.errors, ...parse };
+    const ok = q.ok && Object.keys(parse).length === 0;
+    showErrors(errors);
+    for (const c of form.querySelectorAll('.bc-chip')) {
+      const on = Number(/** @type {HTMLElement} */ (c).dataset.w) === input.width && Number(/** @type {HTMLElement} */ (c).dataset.h) === input.height;
+      c.classList.toggle('is-on', on);
+      c.setAttribute('aria-pressed', String(on));
+    }
+
+    const mat = cfg.materials.find((m) => m.id === input.material);
+    $('bc-material-note').textContent = mat?.description ?? '';
+    if (input.width > 0 && input.height > 0) $('bc-dims').textContent = fmtDims(input.width, input.height, cfg.units);
+    $('bc-rate').textContent = mat ? `${fmtMoney(mat.rate_cents, cfg.currency)}/${areaUnit(cfg.units)}` : '';
+
+    const total = ok ? fmtMoney(q.total_cents, cfg.currency) : '—';
+    $('bc-lineprice').textContent = total;
+    $('bc-subtotal').textContent = total;
+    const changed = $('bc-total').textContent !== total;
+    $('bc-total').textContent = total;
+    $('bc-bar-total').textContent = total;
+    if (changed) pop('bc-total', 'bc-bar-total', 'bc-lineprice');
+    const table = $('bc-breakdown');
+    table.replaceChildren();
+    if (ok) {
+      // Leave out "nothing added" defaults (1 Side, No Webbing...) so the list shows only what changes the price
+      // or the banner; the saved order still records every choice.
+      const quiet = new Set();
+      for (const g of cfg.groups) {
+        const o = g.options.find((z) => z.id === input.options[String(g.id)]);
+        if (o && o.is_default && o.charge_type === 'free' && o.edges === 'none') quiet.add(`${g.name}: ${o.label}`);
+      }
+      for (const l of q.lines) if (!quiet.has(l.label)) addRow(table, l.label, l.detail, fmtMoney(l.cents, cfg.currency));
+      addRow(table, 'Per banner', '', fmtMoney(q.unit_cents, cfg.currency), 'bc-row-unit');
+      if (q.qty > 1) addRow(table, `× ${q.qty} banners`, '', total, 'bc-row-total');
+    }
+    for (const b of form.querySelectorAll('.bc-cart')) /** @type {HTMLButtonElement} */ (b).disabled = !ok || fileError !== null;
+    drawPreview(ok || (input.width > 0 && input.height > 0) ? input : null);
+    serverCheck(ok, q.total_cents);
+  }
+
+  /** @param {HTMLElement} table @param {string} a @param {string} b @param {string} c @param {string} [cls] */
+  function addRow(table, a, b, c, cls) {
+    const tr = document.createElement('tr');
+    if (cls) tr.className = cls;
+    const td1 = document.createElement('td');
+    td1.textContent = a;
+    if (b) { const s = document.createElement('small'); s.textContent = b; td1.append(document.createElement('br'), s); }
+    const td2 = document.createElement('td');
+    td2.className = 'num';
+    td2.textContent = c;
+    tr.append(td1, td2);
+    table.append(tr);
+  }
+
+  /** Ask the server for the same price; it is the one the order will use. */
+  function serverCheck(/** @type {boolean} */ ok, /** @type {number} */ cents) {
+    const note = $('bc-check');
+    window.clearTimeout(timer);
+    if (!ok) { note.textContent = ''; note.className = 'bc-check'; return; }
+    note.textContent = 'Checking price…';
+    note.className = 'bc-check';
+    const mine = ++seq;
+    timer = window.setTimeout(async () => {
+      const fd = new FormData(form);
+      fd.delete('artwork');
+      try {
+        const r = await fetch(cfg.quoteUrl, { method: 'POST', body: fd, credentials: 'same-origin' });
+        const s = await r.json();
+        if (mine !== seq) return;
+        if (s.ok && s.total_cents === cents) {
+          note.textContent = '✓ Price confirmed by the server';
+          note.className = 'bc-check is-ok';
+        } else if (s.ok) {
+          // Rates changed since the page loaded: show the server's price.
+          const t = fmtMoney(s.total_cents, cfg.currency);
+          for (const id of ['bc-lineprice', 'bc-subtotal', 'bc-total', 'bc-bar-total']) $(id).textContent = t;
+          note.textContent = 'Prices were just updated. Reload the page to see the new rates.';
+          note.className = 'bc-check is-warn';
+        } else {
+          note.textContent = Object.values(s.errors ?? {})[0] ?? '';
+          note.className = 'bc-check is-warn';
+        }
+      } catch {
+        if (mine === seq) { note.textContent = ''; }
+      }
+    }, 350);
+  }
+
+  // ---- preview -----------------------------------------------------------------
+
+  const NS = 'http://www.w3.org/2000/svg';
+  /** @param {string} tag @param {Record<string,string|number>} attrs @param {Element} [parent] */
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    (parent ?? svg).append(e);
+    return e;
+  }
+
+  /** @param {import('./pricing.js').Input|null} input */
+  function drawPreview(input) {
+    svg.replaceChildren();
+    const W = 500; const H = 360; const pad = 46;
+    el('rect', { x: 0, y: 0, width: W, height: H, fill: '#f4f6f8' });
+    if (!input || input.width <= 0 || input.height <= 0) return;
+    const s = Math.min((W - 2 * pad) / input.width, (H - 2 * pad) / input.height);
+    const bw = input.width * s; const bh = input.height * s;
+    const x = (W - bw) / 2; const y = (H - bh) / 2;
+    const mat = cfg.materials.find((m) => m.id === input.material);
+    const mesh = /mesh/i.test(mat?.name ?? '');
+
+    el('rect', { x: x + 3, y: y + 4, width: bw, height: bh, fill: 'rgba(0,0,0,.12)', rx: 2 });
+    if (artUrl) {
+      el('image', { href: artUrl, x, y, width: bw, height: bh, preserveAspectRatio: 'xMidYMid slice' });
+    } else {
+      el('rect', { x, y, width: bw, height: bh, fill: '#e2b53b' });
+      const fs = Math.max(8, Math.min(bh * 0.26, bw / 6.2));
+      const t = el('text', { x: x + bw / 2, y: y + bh / 2 - fs * 0.15, 'text-anchor': 'middle', fill: '#c8237a', 'font-weight': 800,
+        'font-family': 'Arial, sans-serif', 'font-size': fs });
+      t.textContent = 'YOUR';
+      const t2 = el('text', { x: x + bw / 2, y: y + bh / 2 + fs * 0.85, 'text-anchor': 'middle', fill: '#c8237a', 'font-weight': 800,
+        'font-family': 'Arial, sans-serif', 'font-size': fs });
+      t2.textContent = 'ARTWORK';
+    }
+    if (mesh) {
+      const p = el('pattern', { id: 'bc-mesh', width: 6, height: 6, patternUnits: 'userSpaceOnUse' }, el('defs', {}));
+      el('circle', { cx: 3, cy: 3, r: 1.1, fill: 'rgba(255,255,255,.55)' }, p);
+      el('rect', { x, y, width: bw, height: bh, fill: 'url(#bc-mesh)' });
+    }
+    el('rect', { x, y, width: bw, height: bh, fill: 'none', stroke: '#9aa5b1', 'stroke-width': 1 });
+
+    // Finishing, drawn where it goes on the banner.
+    const inset = Math.max(3, Math.min(8, Math.min(bw, bh) * 0.04));
+    let topPad = 0; let leftPad = 0;
+    for (const g of cfg.groups) {
+      const o = g.options.find((z) => z.id === input.options[String(g.id)]);
+      if (!o || o.edges === 'none') continue;
+      const edges = o.edges;
+      const has = (/** @type {string} */ side) => edges === 'all' || (edges === 'top_bottom' && (side === 't' || side === 'b'))
+        || (edges === 'left_right' && (side === 'l' || side === 'r')) || (edges === 'top' && side === 't');
+      if (/webbing/i.test(g.name)) {
+        // A strap sewn along the edge, with a D-ring at each corner it reaches.
+        const b = Math.max(3, Math.min(7, Math.min(bw, bh) * 0.035));
+        const strap = { fill: 'rgba(255,255,255,.78)', stroke: '#8a949e', 'stroke-width': 0.8 };
+        if (has('t')) el('rect', { x, y, width: bw, height: b, ...strap });
+        if (has('b')) el('rect', { x, y: y + bh - b, width: bw, height: b, ...strap });
+        if (has('l')) el('rect', { x, y, width: b, height: bh, ...strap });
+        if (has('r')) el('rect', { x: x + bw - b, y, width: b, height: bh, ...strap });
+        const ring = (/** @type {number} */ cx, /** @type {number} */ cy) =>
+          el('circle', { cx, cy, r: 4.2, fill: 'none', stroke: '#3d4752', 'stroke-width': 1.8 });
+        if (has('t') || has('l')) ring(x - 2, y - 2);
+        if (has('t') || has('r')) ring(x + bw + 2, y - 2);
+        if (has('b') || has('l')) ring(x - 2, y + bh + 2);
+        if (has('b') || has('r')) ring(x + bw + 2, y + bh + 2);
+      } else if (/pocket/i.test(g.name)) {
+        // A sleeve folded behind the edge, with the pole through it, drawn just outside the print.
+        const d = Math.max(5, Math.min(11, Math.min(bw, bh) * 0.06));
+        const over = 10;
+        const sleeve = (/** @type {number} */ bx, /** @type {number} */ by, /** @type {number} */ w, /** @type {number} */ h, /** @type {boolean} */ horiz) => {
+          el('rect', { x: bx, y: by, width: w, height: h, rx: Math.min(w, h) / 2, fill: '#e9edf1', stroke: '#6b7682', 'stroke-width': 1 });
+          if (horiz) el('line', { x1: bx - over, y1: by + h / 2, x2: bx + w + over, y2: by + h / 2, stroke: '#3d4752', 'stroke-width': 2.4, 'stroke-linecap': 'round' });
+          else el('line', { x1: bx + w / 2, y1: by - over, x2: bx + w / 2, y2: by + h + over, stroke: '#3d4752', 'stroke-width': 2.4, 'stroke-linecap': 'round' });
+        };
+        if (has('t')) { sleeve(x, y - d, bw, d, true); topPad = d + over / 2; }
+        if (has('b')) sleeve(x, y + bh, bw, d, true);
+        if (has('l')) { sleeve(x - d, y, d, bh, false); leftPad = d + over / 2; }
+        if (has('r')) sleeve(x + bw, y, d, bh, false);
+      } else if (o.charge_type === 'per_piece' || /grommet|eyelet/i.test(g.name)) {
+        const pts = grommets(o.edges, input.width, input.height, o.spacing);
+        for (const [gx, gy] of pts) {
+          el('circle', { cx: x + inset + (gx / input.width) * (bw - 2 * inset), cy: y + inset + (gy / input.height) * (bh - 2 * inset), r: 3.2, fill: '#d9dde2', stroke: '#4a5560', 'stroke-width': 1.4 });
+        }
+      } else {
+        const line = (/** @type {number} */ x1, /** @type {number} */ y1, /** @type {number} */ x2, /** @type {number} */ y2) =>
+          el('line', { x1, y1, x2, y2, stroke: '#ffffff', 'stroke-width': 1.3, 'stroke-dasharray': '5 3', opacity: 0.95 });
+        if (has('t')) line(x + inset, y + inset, x + bw - inset, y + inset);
+        if (has('b')) line(x + inset, y + bh - inset, x + bw - inset, y + bh - inset);
+        if (has('l')) line(x + inset, y + inset, x + inset, y + bh - inset);
+        if (has('r')) line(x + bw - inset, y + inset, x + bw - inset, y + bh - inset);
+      }
+    }
+
+    // Dimension arrows
+    const dim = (/** @type {number} */ x1, /** @type {number} */ y1, /** @type {number} */ x2, /** @type {number} */ y2, /** @type {string} */ label, /** @type {boolean} */ vert) => {
+      el('line', { x1, y1, x2, y2, stroke: '#7b8794', 'stroke-width': 1 });
+      for (const [px, py] of [[x1, y1], [x2, y2]]) el('line', vert ? { x1: px - 4, y1: py, x2: px + 4, y2: py } : { x1: px, y1: py - 4, x2: px, y2: py + 4 }).setAttribute('stroke', '#7b8794');
+      const t = el('text', vert
+        ? { x: x1 - 8, y: (y1 + y2) / 2, 'text-anchor': 'middle', transform: `rotate(-90 ${x1 - 8} ${(y1 + y2) / 2})` }
+        : { x: (x1 + x2) / 2, y: y1 - 7, 'text-anchor': 'middle' });
+      t.setAttribute('font-size', '12'); t.setAttribute('fill', '#4a5560'); t.setAttribute('font-family', 'Roboto, Arial, sans-serif');
+      t.textContent = label;
+    };
+    dim(x, y - 14 - topPad, x + bw, y - 14 - topPad, fmtSize(input.width, cfg.units), false);
+    dim(x - 14 - leftPad, y, x - 14 - leftPad, y + bh, fmtSize(input.height, cfg.units), true);
+    $('bc-scale').textContent = `Drawn to scale: ${fmtSize(input.width, cfg.units)} x ${fmtSize(input.height, cfg.units)}`;
+  }
+
+  /** Grommet positions in base units, same counting as the price (pieceCount). */
+  function grommets(/** @type {string} */ edges, /** @type {number} */ w, /** @type {number} */ h, /** @type {number} */ sp) {
+    /** @type {[number, number][]} */ const pts = [];
+    const corners = /** @type {[number, number][]} */ ([[0, 0], [w, 0], [0, h], [w, h]]);
+    if (edges === 'corners') return corners;
+    if (sp <= 0) return pts;
+    const along = (/** @type {number} */ len) => Math.ceil(len / sp);
+    const row = (/** @type {number} */ yy) => { const n = along(w); for (let i = 0; i <= n; i++) pts.push([(w * i) / n, yy]); };
+    const col = (/** @type {number} */ xx, /** @type {boolean} */ ends) => { const n = along(h); for (let i = ends ? 0 : 1; i <= (ends ? n : n - 1); i++) pts.push([xx, (h * i) / n]); };
+    if (edges === 'all') { row(0); row(h); col(0, false); col(w, false); }
+    if (edges === 'top_bottom') { row(0); row(h); }
+    if (edges === 'top') row(0);
+    if (edges === 'left_right') { col(0, true); col(w, true); }
+    return pts;
+  }
+
+  // ---- artwork file --------------------------------------------------------------
+
+  function checkFile() {
+    const f = fileInput.files?.[0];
+    const msg = $('err-artwork');
+    if (artUrl) { URL.revokeObjectURL(artUrl); artUrl = null; }
+    fileError = null;
+    if (!f) { $('bc-file-name').textContent = 'Choose a file or drop it here'; msg.hidden = true; update(); return; }
+    const ext = (f.name.split('.').pop() ?? '').toLowerCase();
+    if (!cfg.upload.types.includes(ext)) {
+      fileError = `That file type is not accepted. Allowed: ${cfg.upload.types.join(', ').toUpperCase()}.`;
+    } else if (f.size > cfg.upload.max_mb * 1048576) {
+      fileError = `The file is ${(f.size / 1048576).toFixed(1)} MB; the limit is ${cfg.upload.max_mb} MB.`;
+    } else if (f.size === 0) {
+      fileError = 'The file is empty.';
+    }
+    $('bc-file-name').textContent = f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' MB';
+    $('bc-drop').classList.toggle('is-bad', fileError !== null);
+    $('bc-drop').classList.toggle('is-ok', fileError === null);
+    msg.textContent = fileError ?? '';
+    msg.hidden = fileError === null;
+    if (!fileError && /^image\/(png|jpeg)$/.test(f.type)) artUrl = URL.createObjectURL(f);
+    update();
+  }
+
+  // ---- events ----------------------------------------------------------------------
+
+  form.addEventListener('input', (e) => { if (e.target !== fileInput) update(); });
+  form.addEventListener('change', (e) => { if (e.target === fileInput) checkFile(); });
+  for (const b of form.querySelectorAll('[data-step]')) {
+    b.addEventListener('click', () => {
+      const q = /** @type {HTMLInputElement} */ (field('qty'));
+      const n = (parseInt(q.value, 10) || 1) + Number(/** @type {HTMLElement} */ (b).dataset.step);
+      q.value = String(Math.min(999, Math.max(1, n)));
+      update();
+    });
+  }
+  // Popular sizes: one tap fills width and height.
+  for (const c of form.querySelectorAll('.bc-chip')) {
+    c.addEventListener('click', () => {
+      const w = Number(/** @type {HTMLElement} */ (c).dataset.w); const h = Number(/** @type {HTMLElement} */ (c).dataset.h);
+      const set = (/** @type {string} */ n, /** @type {number} */ v) => { /** @type {HTMLInputElement} */ (field(n)).value = String(v); };
+      if (metric) { set('width_cm', w); set('height_cm', h); } else {
+        set('width_ft', Math.floor(w / 12)); set('width_in', w % 12); set('height_ft', Math.floor(h / 12)); set('height_in', h % 12);
+      }
+      update();
+    });
+  }
+  const drop = $('bc-drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault(); drop.classList.remove('is-over');
+    if (e.dataTransfer?.files.length) { fileInput.files = e.dataTransfer.files; checkFile(); }
+  });
+  form.addEventListener('submit', (e) => {
+    const job = /** @type {HTMLInputElement} */ (field('job_name'));
+    const jobErr = $('err-job_name');
+    const artErr = $('err-artwork');
+    let bad = false;
+    if (!job.value.trim()) { jobErr.textContent = 'Please give the job a name or PO number.'; jobErr.hidden = false; job.classList.add('is-bad'); bad = true; }
+    else { jobErr.hidden = true; job.classList.remove('is-bad'); }
+    if (!fileInput.files?.length && !val('artwork_notes')) { artErr.textContent = 'Please upload your artwork, or write guidelines for it.'; artErr.hidden = false; bad = true; }
+    if (bad || fileError) { e.preventDefault(); (bad ? job : fileInput).focus(); }
+  });
+
+  // Desktop: a small total card floats in the corner while the price box is scrolled out of view.
+  const priceBox = document.querySelector('.bc-total');
+  const root = $('bc');
+  if (priceBox && root && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => root.classList.toggle('bc-price-away', !entry.isIntersecting))
+      .observe(priceBox);
+  }
+
+  update();
+}

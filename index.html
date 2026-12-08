@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Banner ordering page: live demo</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f6f9; color: #1d2433; }
+  main { max-width: 440px; padding: 32px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0 0 16px; line-height: 1.5; color: #4a5568; font-size: 15px; }
+  .bar { height: 6px; border-radius: 3px; background: #dde3ec; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 30%; background: #2563eb; border-radius: 3px; animation: slide 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; opacity: .5; } }
+  .err { color: #b42318; display: none; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Starting the live demo</h1>
+  <p id="msg">The real PHP code is loading into your browser (about 15 MB, first visit only). Nothing is sent to a server.</p>
+  <div class="bar"><i></i></div>
+  <p class="err" id="err"></p>
+</main>
+<script>
+(async () => {
+  const err = (t) => { const e = document.getElementById('err'); e.textContent = t; e.style.display = 'block'; };
+  if (!('serviceWorker' in navigator)) { err('This browser cannot run the demo (no service workers). Please try a current Chrome, Edge, Firefox or Safari.'); return; }
+  try {
+    await navigator.serviceWorker.register('./cgi-worker.mjs', { type: 'module', scope: './' });
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      // first visit: wait until the worker takes over this page
+      await new Promise((ok) => {
+        navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true });
+        setTimeout(ok, 8000);
+      });
+      if (!navigator.serviceWorker.controller) { location.reload(); return; }
+    }
+    const target = new URL('./run/banner.php', location.href);
+    // warm up PHP once so the first page opens quickly
+    const r = await fetch(target, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('PHP answered ' + r.status);
+    location.replace(target);
+  } catch (e) {
+    err('The demo could not start: ' + e.message + '. A private window or blocked storage can stop it.');
+  }
+})();
+</script>
+</body>
+</html>
